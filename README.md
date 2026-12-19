@@ -1,5 +1,7 @@
 # Active On-Policy Distillation
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
 Code, configurations and results for *What Makes a Rollout Worth Correcting? Active On-Policy
 Distillation for Mathematical Reasoning*. A Qwen3.5-2B student learns from a frozen Qwen3.5-9B
 teacher on its own answers (on-policy distillation, reverse KL); a selection rule decides which
@@ -76,3 +78,7 @@ equals what `experiments/paper_numbers.py` computes from `results/runs/`.
 
 Pilot runs and an abandoned 4B program preceded the final program (see `EXPERIMENTS.md`).
 Their code and configurations are preserved at the git tag `v0-pilot`.
+
+## License
+
+This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).

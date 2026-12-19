@@ -3,6 +3,8 @@ name = "aopd"
 version = "0.1.0"
 description = "Active on-policy distillation experiment: Qwen3.5 student/teacher on OpenThoughts math"
 readme = "README.md"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
 # vLLM supports >=3.10,<3.15; TRL supports >=3.10. See docs/guide.md.
 requires-python = ">=3.12,<3.15"
 dependencies = [
