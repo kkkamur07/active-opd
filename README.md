@@ -37,7 +37,17 @@ Mean accuracy across steps 15, 30, 45, and 60 over three seeds with disjoint tra
 
 ## How to run it
 
-Shortcut commands are available via the `Makefile` (`make help` lists all targets: `make setup`, `make setup-cpu`, `make test`, `make results`, `make dry-run`, `make bank`, `make run EXP=question_entropy`, `make reproduce`).
+```bash
+make setup        # Install GPU training env (Linux + CUDA 13: torch, vllm, trl, liger-kernel)
+make setup-cpu    # Install CPU/macOS env (tests, results aggregation, dry runs; no vllm)
+make test         # Run the full unit & pipeline test suite on CPU
+make results      # Recompute MATH-500 summary tables from committed results/runs/
+make dry-run      # Fast CPU dry run to inspect the execution plan (override with EXP=...)
+make bank         # Build or resume the correctness question bank (2 GPUs; override GPUS=...)
+make run          # Run one GPU experiment (e.g. make run EXP=question_entropy ARGS="seed=123")
+make reproduce    # Reproduce the question bank + all 12 paper runs + summary tables
+make help         # Print all targets and defaults
+```
 
 ### Setup
 
