@@ -37,6 +37,8 @@ Mean accuracy across steps 15, 30, 45, and 60 over three seeds with disjoint tra
 
 ## How to run it
 
+Shortcut commands are available via the `Makefile` (`make help` lists all targets: `make setup`, `make setup-cpu`, `make test`, `make results`, `make dry-run`, `make bank`, `make run EXP=question_entropy`, `make reproduce`).
+
 ### Setup
 
 Requires Python 3.12. For GPU training and rollout generation (Linux + CUDA 13 wheels: `torch==2.11.0`, `vllm==0.26.0`, `trl==1.10.0`):
