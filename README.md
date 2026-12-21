@@ -1,16 +1,9 @@
 # What Makes Training Data Useful for On-Policy Distillation?
 
-<<<<<<< HEAD
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-Code, configurations and results for *What Makes a Rollout Worth Correcting? Active On-Policy
-Distillation for Mathematical Reasoning*. A Qwen3.5-2B student learns from a frozen Qwen3.5-9B
-teacher on its own answers (on-policy distillation, reverse KL); a selection rule decides which
-questions and answers receive the teacher's correction.
-=======
 Code, configurations, and results for *What Makes Training Data Useful for On-Policy Distillation?*.
 A Qwen3.5-2B student learns from a frozen Qwen3.5-9B teacher on its own rollouts (on-policy distillation, reverse KL); selection rules choose which questions or rollouts receive teacher supervision under a fixed training budget.
->>>>>>> 5cd19b6 (chore: anonymize, clean stale code, and organize repository)
 
 ## Layout
 
