@@ -72,10 +72,15 @@ python experiments/aggregate_results.py --runs-dir results/runs --out /tmp/summa
 The four experiment configs are `answer_level`, `question_kl`, `question_entropy`, and `correctness`:
 
 ```bash
-# Real GPU run (resumes from the last finished stage)
+# 1. Build the question bank once (2 GPUs), then run any experiment (resumes automatically)
+python -m apod.question_bank --bank-dir outputs/runs/bank-8k --gpus 0,1
 python -m apod.pipeline +experiment=question_entropy
 
-# Fast CPU dry run to inspect the execution plan
+# 2. Or run your own custom experiment (custom seed, models, or extra GSM8K/Minerva Math evals)
+python -m apod.pipeline +experiment=question_entropy seed=123 \
+    driver.monitor_sets='[gsm8k,minervamath]' output_dir=outputs/runs/my-run
+
+# 3. Fast CPU dry run to inspect the execution plan (no GPU or question bank needed)
 python -m apod.pipeline +experiment=question_entropy driver.dry_run=true \
     output_dir=/tmp/plan tracking.mode=disabled
 ```
