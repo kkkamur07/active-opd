@@ -4,7 +4,7 @@ MathArena stores AIME answers as int64; ``_example`` stringifies them and
 ``apod.grading.grade`` boxes the gold before Math-Verify parses it, so
 ``\\boxed{070}`` and ``\\boxed{70}`` both match gold ``70`` with no extra
 code. Pinned here so a Math-Verify upgrade that changes any of this fails
-loudly. Runs under pytest or as ``python -m tests.test_grade_aime``.
+loudly. Runs under pytest or as ``python -m tests.test_grading``.
 """
 
 from __future__ import annotations
@@ -53,4 +53,4 @@ if __name__ == "__main__":
     test_integer_answers_match()
     test_wrong_integers_do_not_match()
     test_unboxed_answer_is_strict_incorrect()
-    print("tests/test_grade_aime.py passed")
+    print("tests/test_grading.py passed")

@@ -1,24 +1,22 @@
 """Trajectory selection: per question, keep k of num_rollouts by a rule.
 
-Interface defined in docs/pipeline.md. Pure CPU -- the caller merges the
-scores a rule needs (entropy from the entropy stage, reverse KL from
-apod/stages/teacher_kl.py) into the trajectory rows before calling. Truncated
-(cap-hit) trajectories are eligible (ADR 0002).
+Pure CPU -- the caller merges the scores a rule needs (entropy from the
+entropy stage, reverse KL from apod/stages/teacher_kl.py) into the trajectory
+rows before calling. Truncated (cap-hit) trajectories are eligible.
 
 Rules (the ``arm`` argument; the step-based driver maps arm names to rules):
-  all_k          train every generated rollout (no trajectory selection)
-  random_k       k uniformly at random -- the no-selection baseline (CONTEXT.md)
-  entropy_top_k  the k highest trajectory-entropy rollouts
-  kl_high/mid/low the top / middle / bottom k by exact reverse KL among the
-                 first 3k rollouts ranked by KL (kl50's tertile rule)
-  qkl_high/mid/low  question level: rank questions by the mean exact reverse KL
-                 of their rollouts, keep every rollout of the top / middle /
-                 bottom third of questions
-  qent_high/mid/low question level, same tertile rule, but each question is
-                 scored by the mean entropy-stage ``entropy`` of its rollouts
-                 (student only: no teacher pass needed to select)
-The pre-2026-09-01 arm names (entropy_top4, random_top4, all) remain valid
-aliases so apod.main and older run dirs keep working.
+  all_k            train every generated rollout (no trajectory selection)
+  random_k         k uniformly at random -- the no-selection baseline
+  entropy_top_k    the k highest trajectory-entropy rollouts
+  kl_high/mid/low  the top / middle / bottom k by exact reverse KL among the
+                   first 3k rollouts ranked by KL
+  qkl_high/mid/low question level: rank questions by the mean exact reverse KL
+                   of their rollouts, keep every rollout of the top / middle /
+                   bottom third of questions
+  qent_high/mid/low  question level, same tertile rule, scored by the mean
+                   entropy of each question's rollouts (student only)
+  qent1_high/mid/low question level, same tertile rule, scored by the entropy
+                   of each question's first rollout only
 """
 
 from __future__ import annotations
@@ -237,7 +235,7 @@ if __name__ == "__main__":
     everything = select_trajectories("all", _rows(), k=2, num_rollouts=4, seed=42)
     assert len(everything) == 8
     assert everything == sorted(everything, key=lambda r: (r["example_index"], r["rollout_index"]))
-    # Truncated rollout 3 is kept (ADR 0002).
+    # Truncated rollout 3 is kept.
     assert any(r["truncated"] for r in everything)
 
     no_entropy = [{k_: v for k_, v in r.items() if k_ != "entropy"} for r in _rows()]

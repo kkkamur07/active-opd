@@ -40,9 +40,8 @@ def _ensure_cuda_home() -> str | None:
 
     vLLM samples ``top_k`` through FlashInfer, which compiles its sampling
     kernel at engine start and locates nvcc via ``CUDA_HOME``/``CUDA_PATH``,
-    falling back to ``/usr/local/cuda``. This box installs the driver only, on
-    purpose (see docs/guide.md), so that path does not exist and engine init
-    dies with "Could not find nvcc and default cuda_home='/usr/local/cuda'
+    falling back to ``/usr/local/cuda``. Driver-only environments omit that
+    path, so engine init dies with "Could not find nvcc and default cuda_home='/usr/local/cuda'
     doesn't exist" -- but only once a request actually uses top_k, which is the
     recommended Qwen setting, so it fails mid-run rather than at import.
 
@@ -186,7 +185,6 @@ def build_llm(
     language_model_only: bool = True,
     max_cudagraph_capture_size: int | None = None,
     seed: int | None = None,
-    fast_presence_penalty: bool = True,
     **extra: Any,
 ):
     """One engine per process, one GPU per process. Never tensor-parallel here.
@@ -229,23 +227,10 @@ def build_llm(
     model_id = _stable_model_alias(model_id)
     if seed is not None:
         kwargs["seed"] = seed
-    if fast_presence_penalty:
-        from apod.models.presence_penalty import IncrementalPresencePenalty
-
-        kwargs["logits_processors"] = [IncrementalPresencePenalty]
 
     kwargs, dropped = _filter_engine_kwargs(kwargs)
     if dropped:
         print(f"[vllm] installed build does not accept {dropped}; continuing without them")
-    if fast_presence_penalty and "logits_processors" in dropped:
-        # build_sampling_params routes the penalty through extra_args and leaves
-        # the native field at 0.0. Without the processor that penalty would be
-        # silently dropped and every trace would be generated unpenalised, which
-        # is a wrong experiment rather than a slow one. Fail instead.
-        raise RuntimeError(
-            "this vLLM build does not accept logits_processors; "
-            "pass fast_presence_penalty=False to use the native penalty path"
-        )
 
     llm = LLM(
         model=model_id,
@@ -285,38 +270,13 @@ def build_sampling_params(
     temperature: float = 1.0,
     top_p: float = 0.95,
     top_k: int = 20,
-    presence_penalty: float = 1.5,
+    presence_penalty: float = 0.0,
     seed: int | None = None,
-    fast_presence_penalty: bool = True,
 ):
-    """Qwen thinking-mode defaults.
-
-    NOTE (ADR 0004): the PIPELINE runs presence_penalty 0.0 -- generation,
-    entropy scoring, and the GKD objective must share one distribution. The
-    1.5 default here reaches only the standalone measurement scripts, which
-    historically wanted the penalty on. The pre-ADR observation stands as
-    context: penalty 0.0 once produced a 61% truncation rate on the base 2B
-    at exploratory settings (though smoke2 measured 0/96 repetition loops at
-    temperature 1.0 / top_p 0.95 / top_k 20 with penalty off).
-
-    ``max_tokens=None`` means no generation cap: a trace runs until the model
-    emits EOS, or until the prompt plus response reaches the engine's
-    ``max_model_len``. That is the honest setting for measuring how long traces
-    actually are, because any finite cap manufactures truncations that are an
-    artifact of the cap rather than of the model.
-    """
+    """Qwen thinking-mode decoding defaults (presence_penalty=0.0 so generation,
+    entropy scoring, and the GKD objective share one distribution)."""
 
     from vllm import SamplingParams
-
-    from apod.models.presence_penalty import EXTRA_ARGS_KEY
-
-    extra_args = None
-    if fast_presence_penalty and presence_penalty:
-        # Hand the penalty to IncrementalPresencePenalty and leave the native
-        # field at 0.0, which is what lets vLLM skip its O(batch x tokens)
-        # per-step penalty rebuild. Requires build_llm(fast_presence_penalty=True).
-        extra_args = {EXTRA_ARGS_KEY: presence_penalty}
-        presence_penalty = 0.0
 
     return SamplingParams(
         n=n,
@@ -326,7 +286,6 @@ def build_sampling_params(
         presence_penalty=presence_penalty,
         max_tokens=max_tokens,
         seed=seed,
-        extra_args=extra_args,
     )
 
 
@@ -506,7 +465,7 @@ def generate_trajectories_vllm(
     temperature: float = 1.0,
     top_p: float = 0.95,
     top_k: int = 20,
-    presence_penalty: float = 1.5,
+    presence_penalty: float = 0.0,
     chunk_size: int = 8,
     seed: int | None = None,
     enable_thinking: bool = True,

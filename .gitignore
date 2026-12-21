@@ -26,4 +26,11 @@ htmlcov/
 
 # Notebooks
 .ipynb_checkpoints/
-HANDOFF.md
+
+# Local paper files, archives, and extra benchmark dumps
+archive/
+paper/
+*.tex
+*.text
+results/bench_eval/
+results/BENCHMARK_RESULTS.md

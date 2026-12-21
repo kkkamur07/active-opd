@@ -1,11 +1,16 @@
-# Active On-Policy Distillation
+# What Makes Training Data Useful for On-Policy Distillation?
 
+<<<<<<< HEAD
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 Code, configurations and results for *What Makes a Rollout Worth Correcting? Active On-Policy
 Distillation for Mathematical Reasoning*. A Qwen3.5-2B student learns from a frozen Qwen3.5-9B
 teacher on its own answers (on-policy distillation, reverse KL); a selection rule decides which
 questions and answers receive the teacher's correction.
+=======
+Code, configurations, and results for *What Makes Training Data Useful for On-Policy Distillation?*.
+A Qwen3.5-2B student learns from a frozen Qwen3.5-9B teacher on its own rollouts (on-policy distillation, reverse KL); selection rules choose which questions or rollouts receive teacher supervision under a fixed training budget.
+>>>>>>> 5cd19b6 (chore: anonymize, clean stale code, and organize repository)
 
 ## Layout
 
@@ -25,14 +30,13 @@ apod/                     library
   dry_run.py              CPU stand-ins for the GPU stages (tests, plan checks)
 conf/                     Hydra configs; experiment/ holds the four experiments of the paper
 experiments/
-  run_final_program.sh    reproduces the question bank and all 12 runs
-  paper_numbers.py        recomputes every number in the paper from the runs
+  run_all.sh              reproduces the question bank and all 12 runs
+  aggregate_results.py    computes all summary metrics from results/runs/
 results/
   runs/*/metrics.jsonl    per-run metrics of the 12 runs (enough for every table)
-  paper_numbers.json      all numbers used by the paper
-paper/                    LaTeX source, bibliography, figures and make_figures.py
-tests/                    unit, end-to-end (dry run) and golden (paper numbers) tests
-EXPERIMENTS.md            record of every run
+  summary.json            aggregated results across all 12 runs
+tests/                    unit, end-to-end (dry run), and results verification tests
+EXPERIMENTS.md            record of all 12 runs and main results table
 ```
 
 ## Setup
@@ -45,14 +49,12 @@ uv pip install pytest
 ## Reproduce
 
 ```bash
-bash experiments/run_final_program.sh                      # 2 x 80 GB GPUs; resumable
-python experiments/paper_numbers.py --runs-dir outputs/runs --full
-python paper/make_figures.py
-cd paper && tectonic main.tex
+bash experiments/run_all.sh                                # 2 x 80 GB GPUs; resumable
+python experiments/aggregate_results.py --runs-dir outputs/runs --full
 ```
 
-Rebuilding the tables only needs the committed metrics:
-`python experiments/paper_numbers.py --runs-dir results/runs --out /tmp/numbers.json`.
+Rebuilding the summary table only needs the committed metrics:
+`python experiments/aggregate_results.py --runs-dir results/runs --out /tmp/summary.json`.
 
 ## One experiment
 
@@ -71,13 +73,8 @@ Experiments: `answer_level` (standard OPD and answer-level rules), `question_kl`
 CUDA_VISIBLE_DEVICES= python -m pytest -q -p no:anyio tests
 ```
 
-`tests/test_paper_numbers.py` checks that every mean ± SD and per-seed value in `paper/main.tex`
-equals what `experiments/paper_numbers.py` computes from `results/runs/`.
-
-## Earlier experiments
-
-Pilot runs and an abandoned 4B program preceded the final program (see `EXPERIMENTS.md`).
-Their code and configurations are preserved at the git tag `v0-pilot`.
+`tests/test_results.py` checks that `results/summary.json` matches what
+`experiments/aggregate_results.py` computes from `results/runs/`.
 
 ## License
 

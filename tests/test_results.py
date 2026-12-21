@@ -1,4 +1,4 @@
-"""Golden test: the numbers printed in the paper are exactly what the analysis
+"""Verify that results/summary.json matches what experiments/aggregate_results.py
 computes from the committed per-run metrics (results/runs/)."""
 
 from __future__ import annotations
@@ -9,15 +9,18 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("paper_numbers", ROOT / "experiments" / "paper_numbers.py")
-assert _spec is not None and _spec.loader is not None
-paper_numbers = importlib.util.module_from_spec(_spec)
-sys.modules["paper_numbers"] = paper_numbers
-_spec.loader.exec_module(paper_numbers)
+import pytest
 
-PAPER = (ROOT / "paper" / "main.tex").read_text()
-COMPUTED = paper_numbers.compute(ROOT / "results" / "runs", full=False)
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("aggregate_results", ROOT / "experiments" / "aggregate_results.py")
+assert _spec is not None and _spec.loader is not None
+aggregate_results = importlib.util.module_from_spec(_spec)
+sys.modules["aggregate_results"] = aggregate_results
+_spec.loader.exec_module(aggregate_results)
+
+PAPER_PATH = ROOT / "paper" / "main.tex"
+PAPER = PAPER_PATH.read_text() if PAPER_PATH.exists() else ""
+COMPUTED = aggregate_results.compute(ROOT / "results" / "runs", full=False)
 
 
 def _mean_sd_pairs() -> set[tuple[float, float]]:
@@ -30,21 +33,23 @@ def _mean_sd_pairs() -> set[tuple[float, float]]:
     return pairs
 
 
+@pytest.mark.skipif(not PAPER_PATH.exists(), reason="paper/main.tex not present")
 def test_every_mean_sd_in_the_paper_is_computed() -> None:
     printed = {(abs(float(m)), float(s)) for m, s in re.findall(r"([+-]?\d+\.\d\d) \\pm (\d+\.\d\d)", PAPER)}
     assert len(printed) > 40
     assert printed <= _mean_sd_pairs(), sorted(printed - _mean_sd_pairs())
 
 
+@pytest.mark.skipif(not PAPER_PATH.exists(), reason="paper/main.tex not present")
 def test_per_seed_table_matches() -> None:
     table = COMPUTED["mean_over_steps_15_60"]
     rows = re.findall(r"^(.+?) & \$([+-]\d\.\d\d)\$ & \$([+-]\d\.\d\d)\$ & \$([+-]\d\.\d\d)\$ \\\\$", PAPER, re.M)
     assert len(rows) == 12
-    computed = {tuple(e["avg4_delta_per_seed"]) for arm, e in table.items() if arm != paper_numbers.BASELINE}
+    computed = {tuple(e["avg4_delta_per_seed"]) for arm, e in table.items() if arm != aggregate_results.BASELINE}
     assert {tuple(float(v) for v in row[1:]) for row in rows} == computed
 
 
 def test_committed_numbers_are_current() -> None:
-    committed = json.loads((ROOT / "results" / "paper_numbers.json").read_text())
+    committed = json.loads((ROOT / "results" / "summary.json").read_text())
     for key, value in COMPUTED.items():
         assert committed[key] == value, key

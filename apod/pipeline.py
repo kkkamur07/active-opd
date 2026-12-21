@@ -1,9 +1,9 @@
 """Step-based experiment driver: arms x refreshes, budget in training steps.
 
-    python -m apod.pipeline +experiment=r1_correctness_8k
-    python -m apod.pipeline +experiment=r2_trajsel_8k driver.dry_run=true output_dir=/tmp/r2
+    python -m apod.pipeline +experiment=correctness
+    python -m apod.pipeline +experiment=answer_level driver.dry_run=true output_dir=/tmp/plan
 
-Hydra app over conf/ (schema: conf/driver.yaml; ADR 0005, 0006). One
+Hydra app over conf/ (schema: conf/driver.yaml). One
 training step = one optimizer update at train.effective_batch trajectories.
 Per arm (sequential, in cfg.driver.arms order), refresh r = 0..refreshes-1
 at step = r * refresh_every:
@@ -378,7 +378,7 @@ class Driver:
             for name, spec in cfg.driver.arms.items()
         }
         if not self.arms:
-            raise ValueError("cfg.driver.arms is empty; pick an experiment (+experiment=r1_correctness_8k)")
+            raise ValueError("cfg.driver.arms is empty; pick an experiment (+experiment=answer_level)")
         for name, spec in self.arms.items():  # a typo must fail before any GPU work
             canonical_rule(spec["selection"])
             parse_source(spec["question_source"])

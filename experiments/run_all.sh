@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Reproduce the final program reported in the paper: the question bank, then
-# 4 experiments x 3 seeds = 12 runs, with exactly the settings that were used.
+# Reproduce all experiments reported in the paper: the question bank, then
+# 4 experiments x 3 seeds = 12 runs, with the exact settings used.
 # Needs 2 GPUs with 80 GB each. Every step resumes where it stopped, so the script
 # can be re-run after an interruption. Results land in $RUNS (default outputs/runs).
 #
-#   bash experiments/run_final_program.sh
-#   python experiments/paper_numbers.py --runs-dir outputs/runs --full
-#   python paper/make_figures.py
+#   bash experiments/run_all.sh
+#   python experiments/aggregate_results.py --runs-dir outputs/runs --full
 set -euo pipefail
 RUNS=${RUNS:-outputs/runs}
 PY=${PY:-python}

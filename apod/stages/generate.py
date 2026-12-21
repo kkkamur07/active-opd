@@ -5,8 +5,7 @@ from that same engine as ONE generate stream: eval requests first, then
 rollouts (skipped with ``--eval-only`` for the final eval-only round), packed
 into ``target_concurrent_sequences``-sized chunks that may hold both, so the
 engine never drains at the eval->rollout boundary. Eval and rollout rows still
-land in their own files and their own done-markers (``run_session``). Written
-against ``docs/pipeline.md``; loads
+land in their own files and their own done-markers (``run_session``). Loads
 ``<run-dir>/resolved_config.yaml`` with ``OmegaConf.load`` (stages are plain
 scripts, not Hydra apps). The driver launches one process per shard with
 ``CUDA_VISIBLE_DEVICES`` set to that shard's GPU. ``--eval-dataset <name>...``
@@ -342,7 +341,6 @@ class EvalWriter:
                     n=self.num_samples,
                     # Per (round, problem), independent of sharding and resume.
                     seed=self.seed_base + problem_index,
-                    fast_presence_penalty=bool(self.cfg.sampling.fast_presence_penalty),
                     **sampling,
                 ),
             )
@@ -456,7 +454,6 @@ class RolloutWriter:
                 build_sampling_params(
                     n=self.num_rollouts,
                     seed=self.seed(position),
-                    fast_presence_penalty=bool(self.cfg.sampling.fast_presence_penalty),
                     **sampling,
                 ),
             )
@@ -638,7 +635,7 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError(
                 f"pool/{eval_pool_file} has {len(problems)} problems, expected "
                 f"num_problems={protocol.num_problems} of eval set {protocol.dataset}; "
-                "run the driver (apod.pipeline / apod.main) or apod/heldout_eval.py "
+                "run the driver (apod.pipeline) "
                 "to materialize the eval set before invoking stages"
             )
         # Intermediate rounds evaluate a PREFIX of the materialized set, so
@@ -679,20 +676,6 @@ def main(argv: list[str] | None = None) -> int:
             if int(row["example_index"]) % args.num_shards == args.shard
             and int(row["example_index"]) not in rollout_done
         ]
-        if (
-            float(cfg.sampling.presence_penalty) != 0.0
-            and not bool(cfg.sampling.fast_presence_penalty)
-            and rollout_pending
-        ):
-            # build_sampling_params routes a nonzero penalty through
-            # extra_args; an engine built without the processor would silently
-            # generate unpenalised rollouts. With penalty 0.0 there is nothing
-            # to apply and no processor is needed.
-            raise RuntimeError(
-                "a nonzero presence_penalty requires "
-                "sampling.fast_presence_penalty=true "
-                "(build_sampling_params has no native-penalty path)"
-            )
         print(
             f"pending: {eval_pending_total} eval problems ({eval_done_total} done), "
             f"{len(rollout_pending)} rollout prompts ({len(rollout_done)} done)",
@@ -721,7 +704,6 @@ def main(argv: list[str] | None = None) -> int:
             max_model_len=int(cfg.engine.max_model_len),
             gpu_memory_utilization=float(cfg.engine.gpu_memory_utilization),
             seed=int(cfg.seed),
-            fast_presence_penalty=bool(cfg.sampling.fast_presence_penalty),
             **engine_extra,
         )
         tokenizer = llm.get_tokenizer()

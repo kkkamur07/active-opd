@@ -1,17 +1,7 @@
-# vLLM engine settings. One engine per GPU per stage process, never TP
-# (apod.models.build_llm enforces this). The engine is rebuilt from the latest
-# checkpoint each round -- that rebuild IS the weight sync.
-gpu_memory_utilization: 0.95     # kl50/kl50w value (USER 2026-08-31 asked 0.99 'if safe'; 0.95 is the max that leaves the CUDA context + cudagraphs room on an 80 GiB card; measured 76.8 GiB peak)
-max_model_len: 24576             # prompt + 16384-token response with headroom
-# Auto chunk sizing targets this many concurrent sequences per engine. 128 was
-# the pre-experiment sweet spot (A100 80GB, 2026-08) and is what the apod,
-# kl50 and kl50w runs used. vLLM 0.26's scheduler already admits
-# max_num_seqs=256 and the KV cache holds ~305 concurrent 16k-token requests
-# (docs/perf_review.md, finding 2), so 256 fills the slots the engine offers;
-# a 2B decode step is overhead-bound, so the larger batch costs well under
-# 2x per step. Going above 256 also needs max_num_seqs via build_llm(**extra).
-# Sampling is NOT bitwise identical across batch shapes (kernel reduction
-# order changes the draw; the per-request seeds fix the distribution, not
-# the sample), so this is a between-runs setting: never change it inside an
-# experiment, and note the value in the run notes like a sampling setting.
+# vLLM engine settings. One engine per GPU per stage process (no tensor parallelism).
+# The engine is rebuilt from the latest checkpoint at each refresh.
+gpu_memory_utilization: 0.95     # leaves headroom for CUDA context and graphs on 80 GB GPUs
+max_model_len: 24576             # prompt + response with headroom
+# Auto chunk sizing targets this many concurrent sequences per engine.
+# Keep fixed across runs within an experiment so batch-shape numerics stay consistent.
 target_concurrent_sequences: 256

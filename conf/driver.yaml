@@ -1,5 +1,5 @@
 # @package driver
-# Step-based experiment driver (python -m apod.pipeline; ADR 0005/0006).
+# Step-based experiment driver (python -m apod.pipeline).
 # The budget is counted in training steps (one optimizer update at
 # train.effective_batch). Every refresh_every steps the driver evaluates the
 # current weights, rolls out the next block of questions from them, scores and
@@ -19,27 +19,19 @@ refresh_every: 10
 arms: {}
 
 # Question bank directory (python -m apod.question_bank; conf/bank.yaml) for the
-# bank_* question sources: apod.bank.load_bank reads its questions.jsonl,
+# bank_* question sources: apod.question_bank.load_bank reads its questions.jsonl,
 # one row per question (example_index, id, question, reference, bucket,
 # question_entropy, the student/teacher grades) in the pool's seeded order.
 bank_dir: ${bank.dir}
 
-# Named eval sets run at every refresh beside cfg.eval (MATH-500): each is
-# conf/eval/<name>.yaml, stamped into resolved_config.yaml as eval_sets.<name>
-# and evaluated in the SAME rollout_eval engine session as MATH-500 and the
-# rollouts (--eval-dataset <cfg.eval.dataset> <name>...), each into its own
-# eval_<name>/ (ADR 0006).
-monitor_sets:
-  - aime2526
+# Optional extra eval sets run beside cfg.eval (MATH-500).
+monitor_sets: []
 
 # apod/stages/teacher_kl.py --estimator for the kl_* rules: exact (full-vocab
-# reverse KL, the selection statistic of kl50) or mc (sampled-token estimate;
-# validated offline, docs/perf_review.md finding 4).
+# reverse KL) or mc (sampled-token estimate).
 kl_estimator: exact
 
-# Shaded band (strict accuracy points, full width) drawn around every curve
-# in plots/accuracy_vs_steps.png: the seed-replicate noise floor
-# (docs/eval_benchmarks.md section 6: 4-7 point gaps at a fixed step).
+# Shaded band (strict accuracy points) drawn around curves in plots/accuracy_vs_steps.png.
 noise_band_points: 5.0
 
 # Replace every GPU stage with an in-process stub that writes the stage's

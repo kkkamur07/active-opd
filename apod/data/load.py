@@ -1,8 +1,4 @@
-"""Load a math pool from OpenThoughts (or an eval set: MATH-500, AIME 2025/2026).
-
-See [../../docs/guide.md](../../docs/guide.md#dataset-contract-and-limits) for the
-measurements behind the column mapping, the usability filter, and the prompt format.
-"""
+"""Load a math pool from OpenThoughts (or an eval set: MATH-500, AIME 2025/2026)."""
 
 from __future__ import annotations
 
@@ -32,7 +28,7 @@ COLUMNS: dict[str, dict[str, str | None]] = {
     "openthoughts": {
         "problem": "problem",
         # `Answer` is the gold; `solution` is prose and `COT_Reason` is the
-        # teacher's scratchpad. Neither is a graded value. See docs/guide.md.
+        # teacher's scratchpad. Neither is a graded value.
         "answer": "Answer",
         "solution": "solution",
         "cot": "COT_Reason",

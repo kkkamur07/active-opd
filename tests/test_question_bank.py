@@ -138,7 +138,7 @@ CONFIG = {
     "data": {"dataset": "openthoughts", "split": None, "pool_seed": 42},
     "rollout": {"num_prompts": 8, "num_rollouts": 4},
     "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0,
-                 "fast_presence_penalty": False, "max_new_tokens": 6},
+                 "max_new_tokens": 6},
     "engine": {"gpu_memory_utilization": 0.9, "max_model_len": 64, "target_concurrent_sequences": 8},
     "selection": {"logit_chunk": 4},
     "bank": {"name": "bank-test", "num_rollouts": 4, "max_new_tokens": 6, "correct_min": 3, "wrong_max": 1,

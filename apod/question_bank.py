@@ -1,11 +1,10 @@
 """Question bank: the labelled question pool for the correctness experiment.
 
-ADR 0005 (docs/adr/0005-correctness-bucket-experiment.md). Every swept
-question gets ``num_rollouts`` student rollouts at the bank's cap, a strict
-label (C/W/M from >= correct_min / <= wrong_max strictly correct rollouts),
-its question entropy H(q) (mean trajectory entropy of its student rollouts),
-and -- only where that label can still fill a bucket -- ``num_rollouts``
-teacher rollouts and a teacher label. Buckets (CONTEXT.md):
+Every swept question gets ``num_rollouts`` student rollouts at the bank's cap,
+a strict label (C/W/M from >= correct_min / <= wrong_max strictly correct
+rollouts), its question entropy H(q) (mean trajectory entropy of its student
+rollouts), and -- only where that label can still fill a bucket --
+``num_rollouts`` teacher rollouts and a teacher label. Buckets:
 teacher_right_student_wrong, both_right, both_wrong, mixed (any labelled
 question in none of the three, student-M included, without a teacher sweep)
 and unlabelled (student swept, teacher not yet).
@@ -15,8 +14,7 @@ Layout (``conf/bank.yaml``; ``outputs/runs/<bank.name>/``):
   resolved_config.yaml            conf/ composed + the bank's rollout/sampling stamp
   pool/questions.jsonl            the whole usable dataset in one seeded order:
                                   {example_index, id, prompt, reference}
-  questions.jsonl                 one row per student-swept question (schema in
-                                  docs/pipeline.md, "Question bank"); rewritten
+  questions.jsonl                 one row per student-swept question; rewritten
                                   by every build step and by --report
   student/  teacher/              the rollout layout of a round: trajectories
                                   .shard{K}.jsonl + tokens/example_XXXXX.npz +
@@ -81,7 +79,7 @@ MUTABLE_OVERRIDES = ("bank.student_questions", "bank.target_per_bucket")
 
 
 def strict_correct(row: dict[str, Any]) -> bool:
-    """Boxed answer, Math-Verify accepted, and not cap-hit (CONTEXT.md, strict)."""
+    """Boxed answer, Math-Verify accepted, and not cap-hit (strict)."""
 
     return bool(row["correct"]) and bool(row["has_boxed"]) and not bool(row["truncated"])
 
@@ -328,8 +326,6 @@ def run_sweep(bank_dir: Path, cfg, model: str, chunk: int, shard: int, num_shard
     if not pending:
         marker.touch()
         return
-    if float(cfg.sampling.presence_penalty) != 0.0 and not bool(cfg.sampling.fast_presence_penalty):
-        raise RuntimeError("a nonzero presence_penalty requires sampling.fast_presence_penalty=true")
 
     model_path = str(cfg.model.student_id if model == "student" else cfg.model.teacher_id)
     memory = GpuMemoryProbe()
@@ -342,7 +338,6 @@ def run_sweep(bank_dir: Path, cfg, model: str, chunk: int, shard: int, num_shard
         max_model_len=int(cfg.engine.max_model_len),
         gpu_memory_utilization=float(cfg.engine.gpu_memory_utilization),
         seed=int(cfg.seed),
-        fast_presence_penalty=bool(cfg.sampling.fast_presence_penalty),
         max_num_seqs=int(cfg.engine.target_concurrent_sequences),
     )
     tokenizer = llm.get_tokenizer()
@@ -450,7 +445,7 @@ def launch_shards(bank_dir: Path, worker_argv: list[str], gpus: list[int]) -> No
     procs = []
     for shard, gpu in enumerate(gpus):
         cmd = [
-            sys.executable, "-m", "apod.bank", "--bank-dir", str(bank_dir), *worker_argv,
+            sys.executable, "-m", "apod.question_bank", "--bank-dir", str(bank_dir), *worker_argv,
             "--shard", str(shard), "--num-shards", str(len(gpus)),
         ]
         env = {**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu)}

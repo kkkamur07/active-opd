@@ -1,5 +1,4 @@
-# MATH-500 for the 4B program (USER 2026-11-13: eval at 8,192, the training cap):
-# all 500 x avg@4 at every refresh.
+# MATH-500 evaluation at the 8,192-token cap (all 500 problems, avg@4 / pass@4).
 dataset: math500
 num_problems: 500
 num_samples: 4

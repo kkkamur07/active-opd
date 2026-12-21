@@ -1,48 +1,26 @@
-"""Oracle-KL diagnostic (todo: run ONCE, standalone; USER 2026-08-15: run
-after the apod run finishes).
+"""Teacher-student KL scoring stage.
 
-Computes BOTH divergence directions per stored round-0 rollout (USER
-2026-08-15: "do the oracle experiment with both reverse and forward KL so
-that we can genuinely understand if there is a selection effect"):
-  - reverse KL(student || teacher): the exact quantity the beta=1.0 GKD
-    objective minimizes -- upweights positions where the student is
-    confidently wrong under the teacher; the training-oracle score.
-  - forward KL(teacher || student): mass-covering direction -- upweights
-    positions where the teacher has mass the student lacks (coverage gaps).
-Both come from the same two forward passes, so forward KL is free.
+Computes exact per-token divergence between the student and frozen teacher
+policies on stored rollouts:
+  - reverse KL(student || teacher): the exact quantity minimized by beta=1.0
+    on-policy distillation (GKD).
+  - forward KL(teacher || student): mass-covering divergence from the same
+    two forward passes.
 
-Also per trajectory, from the same fp32 log-softmaxes at negligible extra
-cost: top-16 head agreement (Rethinking OPD, arXiv 2604.13016, Eq. 6-7) --
-the overlap ratio of the two models' top-16 id sets, and the overlap-token
-advantage with both distributions renormalized over the intersection.
-Analysis-only, never a loss term; k is fixed at 16, the paper's trained k
-(USER 2026-08-31: no k sweep).
-
-The attribution question for the entropy-vs-random null: if entropy-top4 and
-KL-top4 pick nearly the same trajectories, the selection PREMISE is weak; if
-they pick differently, mean entropy is the wrong proxy and a better statistic
-is the fix. Disagreement BETWEEN the two KL directions additionally tells us
-whether any selection effect depends on the divergence direction.
-
-Per trajectory it writes: mean reverse KL over response tokens, plus the
-stored entropy/logprob joined from the entropy stage. Analysis (per-prompt
-rank correlation, top-4 overlap, KL range percentiles) runs with --analyze
-after all shards finish.
+Also computes top-16 head agreement (overlap ratio of top-16 token sets and
+renormalized overlap-token advantage) from the same fp32 log-softmaxes.
 
 Run (per GPU shard):
-  CUDA_VISIBLE_DEVICES=0 uv run python apod/stages/teacher_kl.py \
-      --run-dir outputs/runs/apod --arm entropy_top4 --round 0 \
+  CUDA_VISIBLE_DEVICES=0 python apod/stages/teacher_kl.py \
+      --run-dir outputs/runs/question-kl-s1 --arm qkl_high --round 0 \
       --shard 0 --num-shards 2
   CUDA_VISIBLE_DEVICES=1 ... --shard 1 --num-shards 2
 Then:
-  uv run python apod/stages/teacher_kl.py --run-dir outputs/runs/apod \
-      --arm entropy_top4 --round 0 --analyze
+  python apod/stages/teacher_kl.py --run-dir outputs/runs/question-kl-s1 \
+      --arm qkl_high --round 0 --analyze
 
---estimator mc (perf_review finding 4, validation step): the single-sample
-Monte-Carlo reverse KL on the SAMPLED tokens, mean_t log pi_S(y_t) -
-log pi_T(y_t), from the same two HF forwards but gathering only the taken
-token's log-prob (logit - logsumexp; no full-vocab log-softmax, entropies or
-top-16 sets). Rows go to oracle_kl_mc.shard{K}.jsonl as ``rkl_mc``; the exact
+--estimator mc: single-sample Monte-Carlo reverse KL on sampled tokens,
+mean_t log pi_S(y_t) - log pi_T(y_t), written to oracle_kl_mc.shard{K}.jsonl.
 oracle_kl.shard{K}.jsonl rows are never touched and selection still reads
 only those. The HF path was chosen over vLLM prompt_logprobs because it is
 already wired here (loader, body/head split, same-length batching, resume)
@@ -67,8 +45,8 @@ from apod import paths
 STUDENT_ID = "Qwen/Qwen3.5-2B"
 TEACHER_ID = "Qwen/Qwen3.5-9B"
 POSITION_CHUNK = 1024  # fp32 log-softmax over 248k vocab, 1024 positions ~ 1 GiB
-K_OVERLAP = 16  # Rethinking-OPD's trained k for Eq. 6-7; fixed, no sweep (USER 2026-08-31)
-MC_SAMPLES = (1, 2, 4, 8, 16, 32, 64, 128)  # --estimator mcn draw counts (USER 2026-09-01)
+K_OVERLAP = 16
+MC_SAMPLES = (1, 2, 4, 8, 16, 32, 64, 128)
 
 
 def parse_args() -> argparse.Namespace:

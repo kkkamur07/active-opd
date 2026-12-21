@@ -20,7 +20,7 @@ so syncing them fills in one run). Every function is a no-op when wandb is
 not installed, ``mode`` is ``disabled``, or the process is a non-zero
 torchrun rank, so the pipeline never depends on the package being present.
 
-API (see docs/pipeline.md):
+API:
 
     init(cfg, run_dir, arm) -> bool      start/resume the arm's run in this process
     log_step(step, metrics)              per-training-step scalars (keys get "train/")

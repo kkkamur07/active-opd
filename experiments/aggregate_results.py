@@ -1,11 +1,11 @@
-"""Recompute every number reported in the paper from the run directories.
+"""Aggregate evaluation metrics across runs and seeds.
 
-    python experiments/paper_numbers.py --runs-dir outputs/runs [--full]
+    python experiments/aggregate_results.py --runs-dir outputs/runs [--full]
 
 Without --full only metrics.jsonl is read (results/runs/ in this repo is enough).
 --full also reads per-answer scores and the question bank (the complete run
 directories) for the variance, overlap and training-pool analyses.
-Writes results/paper_numbers.json (or --out); prints a summary.
+Writes results/summary.json (or --out); prints a summary.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ RUNS: dict[str, tuple[str, ...]] = {
     "correctness": ("t_right_s_wrong", "both_right", "mixed", "both_wrong"),
 }
 RULES: tuple[str, ...] = tuple(arm for arms in RUNS.values() for arm in arms)
-OUT = Path(__file__).resolve().parents[1] / "results" / "paper_numbers.json"
+OUT = Path(__file__).resolve().parents[1] / "results" / "summary.json"
 
 Curves = dict[tuple[int, str, int], tuple[Decimal, Decimal]]  # (seed, arm, step) -> (avg@4 %, pass@4 %), exact
 

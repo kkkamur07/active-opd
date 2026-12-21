@@ -12,7 +12,7 @@ single-process run. Loads the round's starting student, distills from
 the frozen teacher (``cfg.model.teacher_id`` — Qwen/Qwen3.5-9B) with TRL's
 GKDTrainer at beta=1.0 / lmbda=0.0 (pure reverse KL on our provided
 trajectories, no in-trainer generation), and writes ``checkpoint/`` for the
-next round. See docs/pipeline.md for the contract and conf/train/gkd.yaml for
+next round. See conf/train/gkd.yaml for
 the verified-against-source hyperparameters.
 
 Every optimizer step is logged (logging_steps=1) with loss / grad_norm / lr
@@ -424,8 +424,7 @@ def _optimizer_param_names(optimizer, model) -> list[str]:
     AdamW's ``state_dict`` keys states by POSITION over the concatenated
     param_groups, so a raw dump is only loadable if the groups are rebuilt in
     the exact same order. Name-keying the dump makes the cross-round mapping
-    explicit and robust (USER 2026-09-01: "with proper key mapping so that
-    run can be restarted at any point")."""
+    explicit and robust across restarts."""
     id_to_name = {id(p): n.removeprefix("module.") for n, p in model.named_parameters()}
     return [id_to_name[id(p)] for group in optimizer.param_groups for p in group["params"]]
 

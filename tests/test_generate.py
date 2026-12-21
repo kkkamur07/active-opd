@@ -116,7 +116,7 @@ CONFIG = {
     "rollout": {"num_prompts": 5, "num_rollouts": 2},
     "sampling": {
         "temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0,
-        "fast_presence_penalty": False, "max_new_tokens": 6,
+        "max_new_tokens": 6,
     },
     # budget 8: eval chunks of 4 problems (x2), rollout chunks of 4 prompts (x2)
     "engine": {"gpu_memory_utilization": 0.9, "max_model_len": 64, "target_concurrent_sequences": 8},

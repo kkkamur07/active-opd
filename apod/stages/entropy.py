@@ -1,13 +1,13 @@
 """Entropy-score one round's trajectories under the round's starting model.
 
-Pipeline stage (docs/pipeline.md): the driver launches one process per GPU
+Pipeline stage: the driver launches one process per GPU
 with CUDA_VISIBLE_DEVICES set; work is sharded by
 ``example_index % num_shards == shard``. For each trajectory this computes
 
     H(tau) = mean_t  Entropy( pi_S( . | x, y_<t) )   over response positions t
 
 with a full-vocab softmax under the HF student, plus the mean taken-token
-logprob. Every trajectory is scored, truncated ones included (ADR 0002).
+logprob. Every trajectory is scored, truncated ones included.
 The vLLM engine must be torn down before this runs: it holds 90% of the card
 for KV cache and the HF model will not fit next to it.
 
