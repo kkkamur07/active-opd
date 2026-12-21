@@ -27,7 +27,8 @@ from omegaconf import OmegaConf
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 from apod import question_bank as bank  # noqa: E402
-from tests.test_generate import FakeLLM  # noqa: E402
+from apod.stages import generate as gen_stage  # noqa: E402
+from tests.test_generate import FakeLLM, _build_sampling_params_fallback  # noqa: E402
 
 THRESHOLDS = {"correct_min": 3, "wrong_max": 1}
 
@@ -161,10 +162,23 @@ class Harness:
         self.calls: list = []
         self.scored = 0
         self.engines: list[str] = []
+        self._orig_build_llm = bank.build_llm
+        self._orig_load_scorer = bank.load_entropy_scorer
+        self._orig_pool_examples = bank.pool_examples
+        self._orig_launch_shards = bank.launch_shards
+        self._orig_build_sp = gen_stage.build_sampling_params
         bank.build_llm = self.build_llm
         bank.load_entropy_scorer = self.load_scorer
         bank.pool_examples = self.pool_examples
         bank.launch_shards = self.launch_shards
+        gen_stage.build_sampling_params = _build_sampling_params_fallback
+
+    def restore(self) -> None:
+        bank.build_llm = self._orig_build_llm
+        bank.load_entropy_scorer = self._orig_load_scorer
+        bank.pool_examples = self._orig_pool_examples
+        bank.launch_shards = self._orig_launch_shards
+        gen_stage.build_sampling_params = self._orig_build_sp
 
     def build_llm(self, model_path, **kwargs):
         self.engines.append(model_path)
@@ -199,8 +213,7 @@ def requested_texts(calls: list) -> list[str]:
     return [text for call in calls for text, _ in call["requests"]]
 
 
-def run_build(root: Path) -> None:
-    h = Harness(root)
+def _run_build(h: Harness) -> None:
     h.run("--gpus", "0,1")
     rows = h.rows()
     cfg = OmegaConf.load(h.bank_dir / "resolved_config.yaml")
@@ -323,7 +336,11 @@ def run_build(root: Path) -> None:
 
 def test_bank_build_on_fake_engine():
     with tempfile.TemporaryDirectory() as tmp:
-        run_build(Path(tmp))
+        h = Harness(Path(tmp))
+        try:
+            _run_build(h)
+        finally:
+            h.restore()
 
 
 if __name__ == "__main__":

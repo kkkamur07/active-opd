@@ -1,0 +1,7 @@
+# Minerva Math evaluation at the 8,192-token cap (all 272 test problems, avg@4 / pass@4).
+dataset: minervamath
+num_problems: 272
+num_samples: 4
+intermediate_num_problems: 272
+eval_seed_offset: 300000
+max_new_tokens: 8192

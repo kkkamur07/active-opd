@@ -1,4 +1,4 @@
-"""Load a math pool from OpenThoughts (or an eval set: MATH-500, AIME 2025/2026)."""
+"""Load a math pool from OpenThoughts (or an eval set: MATH-500, GSM8K, Minerva Math, AIME 2025/2026)."""
 
 from __future__ import annotations
 
@@ -11,10 +11,16 @@ BOXED = "Please reason step by step, and put your final answer within \\boxed{}.
 DATASETS = {
     "openthoughts": ("siyanzhao/Openthoughts_math_30k_opsd", "train"),
     "math500": ("HuggingFaceH4/MATH-500", "test"),
+    "gsm8k": ("openai/gsm8k", "test"),
+    "minervamath": ("math-ai/minervamath", "test"),
     # MathArena AIME sets: 30 problems each, integer answers (int64 column,
     # stringified by _example; Math-Verify then equates \boxed{070} and 70).
     "aime2025": ("MathArena/aime_2025", "train"),
     "aime2026": ("MathArena/aime_2026", "train"),
+}
+
+DATASET_CONFIGS: dict[str, str] = {
+    "gsm8k": "main",
 }
 
 # Pooled sets: the concatenation of several DATASETS entries. Each example
@@ -39,6 +45,22 @@ COLUMNS: dict[str, dict[str, str | None]] = {
         "problem": "problem",
         "answer": "answer",
         "solution": "solution",
+        "cot": None,
+        "source": None,
+        "correct": None,
+    },
+    "gsm8k": {
+        "problem": "question",
+        "answer": "answer",
+        "solution": "answer",
+        "cot": None,
+        "source": None,
+        "correct": None,
+    },
+    "minervamath": {
+        "problem": "question",
+        "answer": "answer",
+        "solution": None,
         "cot": None,
         "source": None,
         "correct": None,
@@ -77,6 +99,9 @@ def _example(dataset: str, columns: dict[str, str | None], row_index: int, row: 
         return None
     if answer is None or not str(answer).strip():
         return None
+    answer_str = str(answer)
+    if dataset == "gsm8k" and "####" in answer_str:
+        answer_str = answer_str.rsplit("####", 1)[1].strip()
 
     def text(key: str) -> str:
         column = columns.get(key)
@@ -90,7 +115,7 @@ def _example(dataset: str, columns: dict[str, str | None], row_index: int, row: 
         "id": f"{dataset}:{row_index}",
         "row_index": row_index,
         "prompt": format_prompt(str(problem)),
-        "answer": str(answer),
+        "answer": answer_str,
         "solution": text("solution"),
         "cot": text("cot"),
         "source": text("source"),
@@ -140,7 +165,11 @@ def _load_rows(dataset: str, split: str | None) -> Any:
 
     from datasets import load_dataset
 
-    records = load_dataset(name, split=split or default_split)
+    config_name = DATASET_CONFIGS.get(dataset)
+    if config_name is not None:
+        records = load_dataset(name, config_name, split=split or default_split)
+    else:
+        records = load_dataset(name, split=split or default_split)
 
     columns = COLUMNS.get(dataset, COLUMNS["openthoughts"])
 

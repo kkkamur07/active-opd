@@ -28,8 +28,21 @@ def _mean_sd_pairs() -> set[tuple[float, float]]:
     for table in ("mean_over_steps_15_60", "final_checkpoint_step_60"):
         for entry in COMPUTED[table].values():
             for value in entry.values():
-                if isinstance(value, dict):
+                if isinstance(value, dict) and "mean" in value and "sd" in value:
                     pairs.add((abs(value["mean"]), value["sd"]))
+    bench_path = ROOT / "results" / "bench_eval" / "summary.json"
+    if bench_path.exists():
+        bench = json.loads(bench_path.read_text())
+        for table in (
+            "gsm8k_mean_over_steps_15_60",
+            "minerva_mean_over_steps_15_60",
+            "gsm8k_step_60",
+            "minerva_step_60",
+        ):
+            for entry in bench.get(table, {}).values():
+                for value in entry.values():
+                    if isinstance(value, dict) and "mean" in value and "sd" in value:
+                        pairs.add((abs(value["mean"]), value["sd"]))
     return pairs
 
 

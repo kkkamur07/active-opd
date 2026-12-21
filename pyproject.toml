@@ -12,7 +12,7 @@ dependencies = [
     # Resolves to 1.4.0.dev*: stable 1.3.2 pins antlr4-python3-runtime==4.9.*,
     # which conflicts with math-verify[antlr4_13_2]. The 1.4 dev line drops the pin.
     "hydra-core>=1.3.2",     # experiment configuration; conf/ tree
-    "liger-kernel>=0.8.1",
+    "liger-kernel>=0.8.1; sys_platform == 'linux'",
     "loguru>=0.7",
     "math-verify[antlr4_13_2]>=0.5.2",  # TRL math-verify extra floor
     "matplotlib>=3.11.1",
@@ -31,6 +31,8 @@ vllm = ["vllm==0.26.0"]
 # the W&B client behind apod/tracking.py (conf/tracking.yaml); every
 # tracking call is a no-op without it, so it lives here, not in the core set.
 train = ["trl[vllm]==1.10.0", "wandb>=0.19"]
+# CPU/test suite without vLLM (works on macOS and CPU-only Linux).
+test = ["pytest>=8.0", "trl==1.10.0"]
 # Fused Triton kernels for Qwen3.5's Gated DeltaNet layers on the HF side.
 kernels = ["flash-linear-attention==0.5.2"]
 
@@ -48,6 +50,6 @@ url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu130" }
-torchvision = { index = "pytorch-cu130" }
-torchaudio = { index = "pytorch-cu130" }
+torch = { index = "pytorch-cu130", marker = "sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cu130", marker = "sys_platform == 'linux'" }
+torchaudio = { index = "pytorch-cu130", marker = "sys_platform == 'linux'" }

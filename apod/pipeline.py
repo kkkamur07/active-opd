@@ -258,6 +258,28 @@ def select_questions(
 
     from apod import question_bank as bank
 
+    if dry_run and not (bank_dir / "questions.jsonl").exists():
+        if kind == "bank_bucket" and bucket not in bank.BUCKETS:
+            raise ValueError(f"question source {source!r}: unknown correctness bucket; expected one of {bank.BUCKETS}")
+        tag = bucket or kind
+        synthetic: list[dict[str, Any]] = []
+        i = offset
+        while len(synthetic) < n:
+            qid = f"dry-{tag}-{i}"
+            if qid not in exclude_ids:
+                synthetic.append(
+                    {
+                        "id": qid,
+                        "question": f"Question {i}: what is {i} + {i}?",
+                        "reference": str(2 * i),
+                        "bucket": bucket or "teacher_right_student_wrong",
+                        "question_entropy": 0.5 + (i % 10) * 0.05,
+                        "bank_example_index": i,
+                    }
+                )
+            i += 1
+        return synthetic
+
     rows = bank.load_bank(bank_dir)
     if not rows:
         raise FileNotFoundError(f"question bank {bank_dir}/questions.jsonl is missing or empty (python -m apod.question_bank)")

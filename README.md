@@ -39,11 +39,17 @@ Mean accuracy across steps 15, 30, 45, and 60 over three seeds with disjoint tra
 
 ### Setup
 
-Requires Python 3.12 and CUDA 13 wheels (`torch==2.11.0`, `vllm==0.26.0`, `trl==1.10.0`):
+Requires Python 3.12. For GPU training and rollout generation (Linux + CUDA 13 wheels: `torch==2.11.0`, `vllm==0.26.0`, `trl==1.10.0`):
 
 ```bash
 uv sync --extra train
 uv pip install pytest
+```
+
+For CPU-only / macOS verification (tests, results aggregation, and dry-run plans without `vllm`):
+
+```bash
+uv sync --extra test
 ```
 
 ### Reproduce all 12 runs

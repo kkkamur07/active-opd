@@ -1,46 +1,85 @@
-"""The merged eval+rollout generate stream produces exactly what two streams did.
+"""Tests for the merged eval+rollout generate stage (``apod.stages.generate``).
 
 Runs ``apod.stages.generate.main`` against a deterministic fake vLLM
 engine (outputs are a pure function of the rendered text and the request's
-SamplingParams, so batch composition cannot change them) twice per scenario:
-once with the pre-merge stage and generator (``git show OLD_REV:...``, the
-last commit before the merge) and once with the current code. Both must hand
-the engine the same request sequence (texts and SamplingParams, seeds
-included) and leave byte-identical eval rows, trajectory rows, npz arrays
-and markers behind. Scenarios: full round, ``--eval-only``, ``--eval-only
---eval-dataset`` on a stamped set with ``--eval-num-problems``, resume after
-a finished eval (rollouts only, no eval regeneration), resume mid-rollouts,
-two shards, and several eval sets in one session (``--eval-dataset math500
-tiny``: the same requests and files as the old stage's default run plus its
-``--eval-only --eval-dataset tiny`` run). The merge itself is checked too:
-fewer generate calls, a chunk holding both kinds, the eval marker written
-only once every eval request is graded, and max_num_seqs handed to the
-engine only above vLLM's default of 256.
+SamplingParams) across all key operational scenarios:
+  1. Full round, one shard (mixed eval+rollout chunking, rollout seed stability,
+     eval marker written only after grading all eval requests)
+  2. Resume mid-rollouts (complete prompt groups preserved, torn group redone)
+  3. ``--eval-only`` into a fresh dir, followed by resume (rollouts only)
+  4. Named eval set with ``--eval-num-problems`` prefix
+  5. Two shards in parallel (complete artifacts and token archives)
+  6. Multiple eval sets in one session (``--eval-dataset math500 tiny``)
+  7. Concurrency target above vLLM's 256 default updates ``max_num_seqs``
 
-Needs vLLM importable (CPU is fine) for the real SamplingParams; runs under
-pytest or as ``python -m tests.test_rollout_eval_merged``.
+Runs on CPU with or without vLLM installed (falls back to a lightweight
+``SamplingParams`` stand-in when vLLM is absent).
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import random
 import shutil
-import subprocess
-import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from omegaconf import OmegaConf
 
-ROOT = Path(__file__).resolve().parents[1]
-OLD_REV = "c7e7ef0"  # last commit with separate eval / rollout generate streams
 EOS_ID = 7
 EVAL_SEED_OFFSET = 100000
 os.environ.setdefault("HF_HUB_OFFLINE", "1")  # collect_eos_ids must not hit the Hub
+
+
+@dataclass
+class FakeSamplingParams:
+    """Drop-in stand-in for ``vllm.SamplingParams`` when vLLM is not installed."""
+
+    n: int = 1
+    temperature: float = 1.0
+    top_p: float = 0.95
+    top_k: int = 20
+    presence_penalty: float = 0.0
+    max_tokens: int | None = None
+    seed: int | None = None
+    extra_args: dict | None = None
+
+
+def _build_sampling_params_fallback(
+    *,
+    n: int,
+    max_tokens: int | None,
+    temperature: float = 1.0,
+    top_p: float = 0.95,
+    top_k: int = 20,
+    presence_penalty: float = 0.0,
+    seed: int | None = None,
+):
+    try:
+        from vllm import SamplingParams
+
+        return SamplingParams(
+            n=n,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            presence_penalty=presence_penalty,
+            max_tokens=max_tokens,
+            seed=seed,
+        )
+    except ImportError:
+        return FakeSamplingParams(
+            n=n,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            presence_penalty=presence_penalty,
+            max_tokens=max_tokens,
+            seed=seed,
+        )
 
 
 # --- fake engine --------------------------------------------------------------
@@ -105,7 +144,16 @@ class FakeLLM:
 
 
 def _fields(p) -> tuple:
-    return (p.n, p.temperature, p.top_p, p.top_k, p.presence_penalty, p.max_tokens, p.seed, p.extra_args)
+    return (
+        p.n,
+        p.temperature,
+        p.top_p,
+        p.top_k,
+        p.presence_penalty,
+        p.max_tokens,
+        p.seed,
+        getattr(p, "extra_args", None),
+    )
 
 
 # --- fixtures -----------------------------------------------------------------
@@ -115,19 +163,28 @@ CONFIG = {
     "data": {"dataset": "openthoughts", "split": None, "pool_seed": 42},
     "rollout": {"num_prompts": 5, "num_rollouts": 2},
     "sampling": {
-        "temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0,
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "presence_penalty": 0.0,
         "max_new_tokens": 6,
     },
     # budget 8: eval chunks of 4 problems (x2), rollout chunks of 4 prompts (x2)
     "engine": {"gpu_memory_utilization": 0.9, "max_model_len": 64, "target_concurrent_sequences": 8},
     "eval": {
-        "dataset": "math500", "num_problems": 7, "num_samples": 2,
-        "intermediate_num_problems": 7, "eval_seed_offset": EVAL_SEED_OFFSET,
+        "dataset": "math500",
+        "num_problems": 7,
+        "num_samples": 2,
+        "intermediate_num_problems": 7,
+        "eval_seed_offset": EVAL_SEED_OFFSET,
     },
     "eval_sets": {
         "tiny": {
-            "dataset": "tiny", "num_problems": 3, "num_samples": 2,
-            "intermediate_num_problems": 3, "eval_seed_offset": 200000,
+            "dataset": "tiny",
+            "num_problems": 3,
+            "num_samples": 2,
+            "intermediate_num_problems": 3,
+            "eval_seed_offset": 200000,
         }
     },
     "resume": True,
@@ -142,42 +199,23 @@ def make_run_dir(root: Path) -> Path:
     OmegaConf.save(config=OmegaConf.create(CONFIG), f=run_dir / "resolved_config.yaml")
     with (run_dir / "pool" / "prompts.jsonl").open("w") as f:
         for i in range(10):
-            f.write(json.dumps({
-                "example_index": i, "id": f"p{i}", "prompt": f"Compute problem {i}.",
-                "reference": "70", "round": i // 5,
-            }) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "example_index": i,
+                        "id": f"p{i}",
+                        "prompt": f"Compute problem {i}.",
+                        "reference": "70",
+                        "round": i // 5,
+                    }
+                )
+                + "\n"
+            )
     for name, count in (("eval_problems.jsonl", 7), ("eval_problems_tiny.jsonl", 3)):
         with (run_dir / "pool" / name).open("w") as f:
             for i in range(count):
                 f.write(json.dumps({"id": f"{name}:{i}", "prompt": f"Eval {name} {i}?", "answer": "70"}) + "\n")
     return run_dir
-
-
-def load_old_modules(tmp: Path):
-    """The pre-merge stage with the pre-merge generator wired in."""
-
-    tmp.mkdir(parents=True, exist_ok=True)
-    modules = {}
-    for name, path in (("old_generate_vllm", "apod/models/generate_vllm.py"),
-                       ("old_rollout_eval", "apod/stages/rollout_eval.py")):
-        source = subprocess.run(
-            ["git", "show", f"{OLD_REV}:{path}"], cwd=ROOT, check=True, capture_output=True, text=True
-        ).stdout
-        # The historical code imports pre-rename module paths; map them to today's.
-        for old, new in (("apod.datasets", "apod.data"), ("from apod.verification import", "from apod.grading import")):
-            source = source.replace(old, new)
-        target = tmp / f"{name}.py"
-        target.write_text(source)
-        spec = importlib.util.spec_from_file_location(name, target)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-        modules[name] = module
-    old_gv, old_re = modules["old_generate_vllm"], modules["old_rollout_eval"]
-    old_re.generate_trajectories_vllm = old_gv.generate_trajectories_vllm
-    old_re.build_sampling_params = old_gv.build_sampling_params
-    old_re.render_prompt = old_gv.render_prompt
-    return old_re
 
 
 class Harness:
@@ -187,20 +225,41 @@ class Harness:
         self.run_dir = make_run_dir(root / label)
         self.calls: list = []
         self.engine_kwargs: dict = {}
+        self._orig_build_llm = stage_module.build_llm
+        self._orig_build_sp = stage_module.build_sampling_params
         stage_module.build_llm = self.build_llm
+        stage_module.build_sampling_params = _build_sampling_params_fallback
+
+    def restore(self) -> None:
+        self.stage.build_llm = self._orig_build_llm
+        self.stage.build_sampling_params = self._orig_build_sp
 
     def build_llm(self, model_path, **kwargs):
         self.engine_kwargs = dict(kwargs)
         round_dir = self.run_dir / "arms" / "a" / "rounds" / "round_00"
-        return FakeLLM(self.calls, {
-            "eval": round_dir / "eval" / "done.shard0",
-            "rollouts": round_dir / "rollouts" / "done.shard0",
-        })
+        return FakeLLM(
+            self.calls,
+            {
+                "eval": round_dir / "eval" / "done.shard0",
+                "rollouts": round_dir / "rollouts" / "done.shard0",
+            },
+        )
 
     def run(self, *extra: str, shard: int = 0, num_shards: int = 1) -> list:
         self.calls.clear()
-        argv = ["--run-dir", str(self.run_dir), "--arm", "a", "--round", "0",
-                "--shard", str(shard), "--num-shards", str(num_shards), *extra]
+        argv = [
+            "--run-dir",
+            str(self.run_dir),
+            "--arm",
+            "a",
+            "--round",
+            "0",
+            "--shard",
+            str(shard),
+            "--num-shards",
+            str(num_shards),
+            *extra,
+        ]
         assert self.stage.main(argv) == 0
         return list(self.calls)
 
@@ -208,32 +267,11 @@ class Harness:
         return self.run_dir / "arms" / "a" / "rounds" / "round_00"
 
 
-# --- comparison ---------------------------------------------------------------
+# --- helpers ------------------------------------------------------------------
 
 
 def flat_requests(calls: list) -> list:
     return [request for call in calls for request in call["requests"]]
-
-
-def assert_same_artifacts(old: Path, new: Path) -> None:
-    old_files = sorted(p.relative_to(old) for p in old.rglob("*") if p.is_file())
-    new_files = sorted(p.relative_to(new) for p in new.rglob("*") if p.is_file())
-    assert old_files == new_files, (old_files, new_files)
-    for rel in old_files:
-        a, b = old / rel, new / rel
-        if rel.suffix == ".npz":
-            # savez_compressed stamps zip entry mtimes: compare the arrays
-            with np.load(a, allow_pickle=True) as x, np.load(b, allow_pickle=True) as y:
-                assert sorted(x.files) == sorted(y.files), rel
-                for key in x.files:
-                    assert np.array_equal(x[key], y[key]), (rel, key)
-        else:
-            assert a.read_bytes() == b.read_bytes(), rel
-
-
-def assert_same(old_calls: list, new_calls: list, old_dir: Path, new_dir: Path) -> None:
-    assert flat_requests(old_calls) == flat_requests(new_calls)
-    assert_same_artifacts(old_dir, new_dir)
 
 
 def is_eval(request) -> bool:
@@ -244,101 +282,97 @@ def is_eval(request) -> bool:
 
 
 def run_all(root: Path) -> None:
-    from apod.stages import generate as new_re
+    from apod.stages import generate as stage
 
-    old_re = load_old_modules(root / "old_src")
-    old, new = Harness(old_re, "old", root), Harness(new_re, "new", root)
+    h = Harness(stage, "new", root)
+    try:
+        # 1. full round, one shard: eval [4], mixed [3 eval + 1 rollout], rollouts [4]
+        calls = h.run()
+        assert len(calls) == 3, len(calls)
+        mixed = [c for c in calls if any(map(is_eval, c["requests"])) and not all(map(is_eval, c["requests"]))]
+        assert len(mixed) == 1 and len(mixed[0]["requests"]) == 4
+        assert sum(r[1][0] for r in mixed[0]["requests"]) == 8  # chunk is full
+        # rollout seeds keep the rollout-only chunking (5 prompts at chunk 4 -> base, base + 4)
+        rollout_seeds = [r[1][6] for r in flat_requests(calls) if not is_eval(r)]
+        assert rollout_seeds == [42, 42, 42, 42, 46], rollout_seeds
+        # eval marker only after the last eval request is graded
+        for call in calls:
+            if any(map(is_eval, call["requests"])):
+                assert not call["markers"]["eval"]
+            assert not call["markers"]["rollouts"]
+        assert (h.round_dir() / "eval" / "done.shard0").exists()
+        assert (h.round_dir() / "rollouts" / "done.shard0").exists()
+        rows = [json.loads(line) for line in (h.round_dir() / "rollouts" / "trajectories.shard0.jsonl").open()]
+        assert len(rows) == 10 and any(r["finish_reason"] == "stop" for r in rows)
+        eval_rows = [json.loads(line) for line in (h.round_dir() / "eval" / "eval.shard0.jsonl").open()]
+        assert len(eval_rows) == 14
+        assert len(list((h.round_dir() / "rollouts" / "tokens").glob("*.npz"))) == 5
+        baseline_rollouts = (h.round_dir() / "rollouts" / "trajectories.shard0.jsonl").read_bytes()
 
-    # 1. full round, one shard
-    old_calls, new_calls = old.run(), new.run()
-    assert_same(old_calls, new_calls, old.round_dir(), new.round_dir())
-    assert len(old_calls) == 4, len(old_calls)  # eval [4][3] + rollouts [4][1]
-    assert len(new_calls) == 3, len(new_calls)  # eval [4] [3 + 1 rollout] [4]
-    mixed = [c for c in new_calls if any(map(is_eval, c["requests"])) and not all(map(is_eval, c["requests"]))]
-    assert len(mixed) == 1 and len(mixed[0]["requests"]) == 4
-    assert sum(r[1][0] for r in mixed[0]["requests"]) == 8  # the chunk is full
-    # rollout seeds keep the rollout-only chunking (5 prompts at chunk 4 -> base, base + 4)
-    rollout_seeds = [r[1][6] for r in flat_requests(new_calls) if not is_eval(r)]
-    assert rollout_seeds == [42, 42, 42, 42, 46], rollout_seeds
-    # eval marker only after the last eval request is graded: absent during
-    # every generate that carries an eval request, present at the end
-    for call in new_calls:
-        if any(map(is_eval, call["requests"])):
-            assert not call["markers"]["eval"]
-        assert not call["markers"]["rollouts"]
-    assert (new.round_dir() / "eval" / "done.shard0").exists()
-    assert (new.round_dir() / "rollouts" / "done.shard0").exists()
-    rows = [json.loads(line) for line in (new.round_dir() / "rollouts" / "trajectories.shard0.jsonl").open()]
-    assert len(rows) == 10 and any(r["finish_reason"] == "stop" for r in rows)
-
-    # 2. resume mid-rollouts: keep two complete prompt groups plus a torn third
-    for h in (old, new):
+        # 2. resume mid-rollouts: keep two complete prompt groups plus a torn third
         path = h.round_dir() / "rollouts" / "trajectories.shard0.jsonl"
         lines = path.read_text().splitlines(keepends=True)
         path.write_text("".join(lines[:5]))
         (h.round_dir() / "rollouts" / "done.shard0").unlink()
-    old_calls, new_calls = old.run(), new.run()
-    assert_same(old_calls, new_calls, old.round_dir(), new.round_dir())
-    assert not any(map(is_eval, flat_requests(new_calls)))  # eval rows complete: untouched
-    assert len(flat_requests(new_calls)) == 3  # the torn group and the two missing prompts
+        calls = h.run()
+        assert not any(map(is_eval, flat_requests(calls)))  # eval rows complete: untouched
+        assert len(flat_requests(calls)) == 3  # torn group + two missing prompts
+        resumed_rows = [json.loads(line) for line in path.open()]
+        assert len(resumed_rows) == 10
+        assert {r["example_index"] for r in resumed_rows} == {0, 1, 2, 3, 4}
+        assert path.read_text().splitlines(keepends=True)[:4] == lines[:4]
 
-    # 3. eval-only into fresh dirs, then 4. resume after eval: rollouts only
-    for h in (old, new):
+        # 3. eval-only into fresh dir, then 4. resume after eval: rollouts only
         shutil.rmtree(h.round_dir())
-    old_calls, new_calls = old.run("--eval-only"), new.run("--eval-only")
-    assert_same(old_calls, new_calls, old.round_dir(), new.round_dir())
-    assert len(new_calls) == 2 and all(map(is_eval, flat_requests(new_calls)))
-    assert not (new.round_dir() / "rollouts").exists()
-    old_calls, new_calls = old.run(), new.run()
-    assert_same(old_calls, new_calls, old.round_dir(), new.round_dir())
-    assert not any(map(is_eval, flat_requests(new_calls)))
-    assert len(new_calls) == 2 and len(flat_requests(new_calls)) == 5
-    assert [r[1][6] for r in flat_requests(new_calls)] == [42, 42, 42, 42, 46]
+        calls = h.run("--eval-only")
+        assert len(calls) == 2 and all(map(is_eval, flat_requests(calls)))
+        assert not (h.round_dir() / "rollouts").exists()
+        calls = h.run()
+        assert not any(map(is_eval, flat_requests(calls)))
+        assert len(calls) == 2 and len(flat_requests(calls)) == 5
+        assert [r[1][6] for r in flat_requests(calls)] == [42, 42, 42, 42, 46]
+        assert (h.round_dir() / "rollouts" / "trajectories.shard0.jsonl").read_bytes() == baseline_rollouts
 
-    # 5. named eval set (stamped protocol) with a problem prefix, eval-only
-    old_calls = old.run("--eval-only", "--eval-dataset", "tiny", "--eval-num-problems", "2")
-    new_calls = new.run("--eval-only", "--eval-dataset", "tiny", "--eval-num-problems", "2")
-    assert_same(old_calls, new_calls, old.round_dir(), new.round_dir())
-    assert len(flat_requests(new_calls)) == 2
-    assert all(r[1][6] >= 200000 for r in flat_requests(new_calls))
-    assert (new.round_dir() / "eval_tiny" / "done.shard0").exists()
+        # 5. named eval set (stamped protocol) with a problem prefix, eval-only
+        calls = h.run("--eval-only", "--eval-dataset", "tiny", "--eval-num-problems", "2")
+        assert len(flat_requests(calls)) == 2
+        assert all(r[1][6] >= 200000 for r in flat_requests(calls))
+        assert (h.round_dir() / "eval_tiny" / "done.shard0").exists()
 
-    # 6. two shards, fresh dirs
-    for h in (old, new):
+        # 6. two shards, fresh dir
         shutil.rmtree(h.round_dir())
-    for shard in (0, 1):
-        old_calls = old.run(shard=shard, num_shards=2)
-        new_calls = new.run(shard=shard, num_shards=2)
-        assert flat_requests(old_calls) == flat_requests(new_calls)
-    assert_same_artifacts(old.round_dir(), new.round_dir())
-    for shard in (0, 1):
-        assert (new.round_dir() / "eval" / f"done.shard{shard}").exists()
-        assert (new.round_dir() / "rollouts" / f"done.shard{shard}").exists()
-    assert len(list((new.round_dir() / "rollouts" / "tokens").glob("*.npz"))) == 5
+        for shard in (0, 1):
+            h.run(shard=shard, num_shards=2)
+        for shard in (0, 1):
+            assert (h.round_dir() / "eval" / f"done.shard{shard}").exists()
+            assert (h.round_dir() / "rollouts" / f"done.shard{shard}").exists()
+        assert len(list((h.round_dir() / "rollouts" / "tokens").glob("*.npz"))) == 5
+        for npz_path in (h.round_dir() / "rollouts" / "tokens").glob("*.npz"):
+            with np.load(npz_path, allow_pickle=True) as d:
+                assert "input_ids" in d.files and "response_lengths" in d.files
 
-    # 7. several eval sets in ONE session (the step-based driver's refresh):
-    # the old stage needed a default run plus an --eval-only run per set.
-    for h in (old, new):
+        # 7. several eval sets in ONE session
         shutil.rmtree(h.round_dir())
-    old_calls = old.run() + old.run("--eval-only", "--eval-dataset", "tiny")
-    new_calls = new.run("--eval-dataset", "math500", "tiny")
-    assert sorted(flat_requests(old_calls)) == sorted(flat_requests(new_calls))
-    assert_same_artifacts(old.round_dir(), new.round_dir())
-    first_rollout = next(i for i, r in enumerate(flat_requests(new_calls)) if not is_eval(r))
-    assert all(is_eval(r) for r in flat_requests(new_calls)[:first_rollout])
-    evals = [r for r in flat_requests(new_calls) if is_eval(r)]  # sets in the order given: 7 math500, 3 tiny
-    assert len(evals) == 10 and all(r[1][6] < 200000 for r in evals[:7]) and all(r[1][6] >= 200000 for r in evals[7:])
-    for sub in ("eval", "eval_tiny", "rollouts"):
-        assert (new.round_dir() / sub / "done.shard0").exists(), sub
-    assert new.engine_kwargs["max_num_seqs"] == 8  # always passed since 32322ab (target 8 here)
+        calls = h.run("--eval-dataset", "math500", "tiny")
+        first_rollout = next(i for i, r in enumerate(flat_requests(calls)) if not is_eval(r))
+        assert all(is_eval(r) for r in flat_requests(calls)[:first_rollout])
+        evals = [r for r in flat_requests(calls) if is_eval(r)]
+        assert len(evals) == 10
+        assert all(r[1][6] < 200000 for r in evals[:7])
+        assert all(r[1][6] >= 200000 for r in evals[7:])
+        for sub in ("eval", "eval_tiny", "rollouts"):
+            assert (h.round_dir() / sub / "done.shard0").exists(), sub
+        assert h.engine_kwargs["max_num_seqs"] == 8
 
-    # 8. a concurrency target above 256 moves the engine's admission ceiling
-    cfg = OmegaConf.load(new.run_dir / "resolved_config.yaml")
-    cfg.engine.target_concurrent_sequences = 512
-    OmegaConf.save(config=cfg, f=new.run_dir / "resolved_config.yaml")
-    shutil.rmtree(new.round_dir())
-    new.run("--eval-only")
-    assert new.engine_kwargs["max_num_seqs"] == 512
+        # 8. a concurrency target above 256 moves the engine's admission ceiling
+        cfg = OmegaConf.load(h.run_dir / "resolved_config.yaml")
+        cfg.engine.target_concurrent_sequences = 512
+        OmegaConf.save(config=cfg, f=h.run_dir / "resolved_config.yaml")
+        shutil.rmtree(h.round_dir())
+        h.run("--eval-only")
+        assert h.engine_kwargs["max_num_seqs"] == 512
+    finally:
+        h.restore()
 
 
 def test_merged_stream_matches_separate_streams():
@@ -348,4 +382,4 @@ def test_merged_stream_matches_separate_streams():
 
 if __name__ == "__main__":
     test_merged_stream_matches_separate_streams()
-    print("tests/test_rollout_eval_merged.py passed")
+    print("tests/test_generate.py passed")

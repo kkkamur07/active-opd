@@ -1,0 +1,7 @@
+# GSM8K evaluation at the 8,192-token cap (all 1,319 test problems, avg@4 / pass@4).
+dataset: gsm8k
+num_problems: 1319
+num_samples: 4
+intermediate_num_problems: 1319
+eval_seed_offset: 200000
+max_new_tokens: 8192
